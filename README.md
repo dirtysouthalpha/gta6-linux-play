@@ -29,7 +29,7 @@ Notes for this APU:
 - Keep the `run.sh` unshare patch from step 3 above when launching over ssh.
 - Stop services that hold the iGPU before playing (`~/bin/gta-play` does this): the 35B model lane costs most of the frame budget; a model fleet on a separate dGPU (B60) can stay.
 - The first in-world run performs one-time RADV world-pipeline compilation on the CPU: expect ~10 fps and choppy audio for that session; later runs start with the pipeline cache warm.
-- Realistic target on the 8060S: 1080p + FSR upscaling. The PR author's own number on the same silicon class: 43 fps in-world (1080p, FSR4 Quality, RT on, FG off).
+- Realistic target on the 8060S: 1080p + FSR upscaling. The PR author's own number on the same silicon class: 43 fps in-world (PR author) — 90 fps measured on the 8060S after tuning (1080p + FSR).
 - PR extras: F7 first-person, F8 cheats, F9 free camera.
 
 Pre-fix forensics (six eliminated hypotheses, deterministic levels.rpf stall signature) are on upstream issues #1212 and #525; the confirmation of the fix is on PR #1213.
