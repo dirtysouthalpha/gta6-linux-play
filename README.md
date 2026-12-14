@@ -11,6 +11,28 @@ You must own the game and rip your own copy. This documents how the machine is s
 - Wine: GE-Proton11-18 (with the view-tree wineserver build below in the bordersky setup)
 - Emulation layer: victory-linux / VIctory-xmem built from source
 
+## 2026-12-14 UPDATE: the world-load stall is fixed (PR #1213)
+
+The deterministic world-load stall (issue #1212) is fixed by elholandes4200's Strix Halo PR #1213 (`pr/game-layer-features`, tested at ee9fd6c). With it the game reaches in-world on the Radeon AI Max 390 (8060S) for the first time:
+
+```
+cd ~/Games/victory-xmem
+git fetch origin pull/1213/head:pr1213
+git checkout pr1213
+echo "VICTORY_APU_VRAM=1" >> run.conf     # write-combined title pages to the carve-out
+bash build.sh                             # ~3-4 min
+./run.sh play
+```
+
+Notes for this APU:
+
+- Keep the `run.sh` unshare patch from step 3 above when launching over ssh.
+- Stop services that hold the iGPU before playing (`~/bin/gta-play` does this): the 35B model lane costs most of the frame budget; a model fleet on a separate dGPU (B60) can stay.
+- The first in-world run performs one-time RADV world-pipeline compilation on the CPU: expect ~10 fps and choppy audio for that session; later runs start with the pipeline cache warm.
+- Realistic target on the 8060S: 1080p + FSR upscaling. The PR author's own number on the same silicon class: 43 fps in-world (1080p, FSR4 Quality, RT on, FG off).
+- PR extras: F7 first-person, F8 cheats, F9 free camera.
+
+Pre-fix forensics (six eliminated hypotheses, deterministic levels.rpf stall signature) are on upstream issues #1212 and #525; the confirmation of the fix is on PR #1213.
 ## VIctory-xmem (the actively maintained AMD fork — try this first)
 1. `git clone` the repo into `~/Games`, `cp run.conf.example run.conf`, set `GAME=` (the folder with game_scarlett_master.exe) and `PROTON=/path/to/GE-Proton`.
 2. `bash setup.sh` as your normal user (never sudo). On Ubuntu 26.04 you first need: `glslang-tools lld llvm wine64-tools`, a version-matched `libdrm-dev`, the xcb/X11/wayland dev packages, and `wayland-protocols >= 1.49` staged locally (the archive only has 1.47: unpack the 1.49 tarball over `/usr/share/wayland-protocols` and bump the .pc version).
