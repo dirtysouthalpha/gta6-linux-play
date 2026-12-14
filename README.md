@@ -68,3 +68,11 @@ Then copy the GE-Proton dir, drop the built `server/wineserver` into `files/bin/
 - Bordersky tree log: `~/.local/share/victory-linux/logs/<ts>.log`; xmem logs to run.sh's stdout.
 - `grep "fps" <log> | tail -1` for the frame rate; menu states have stable dstorage pack counts (68 at world-load entry).
 - World-load progress: `grep -c "dstorage: file opened"` and `/proc/<pid>/fdinfo` positions on `levels.rpf`. A frozen offset there for minutes = the stall.
+
+## 2026-12-14 result: UMA carve-out is the fps lever on Strix Halo
+- With the stock 4 GiB BIOS UMA carve-out: 20 fps in-world (1080p + FSR), constant 77-81 ms "long frame" events, audio crackle from CPU starvation. `VICTORY_PAGES=1` measured no gain (20.5 vs 20.4) and was reverted.
+- After setting BIOS UMA Frame Buffer to **32 GiB** (of 120 GB RAM; models on GTT keep working, separate B60 fleet unaffected): **44 fps in-world, same settings, same session length** — matches the PR authors 43 fps on the same silicon. Long-frame events dropped from constant to 10 total per session and stop once the world is loaded
+## 2026-12-14 result: UMA carve-out is the fps lever on Strix Halo
+- Stock 4 GiB BIOS UMA carve-out: 20 fps in-world (1080p + FSR), constant 77-81 ms "long frame" events, audio crackle from CPU starvation. VICTORY_PAGES=1 measured no gain (20.5 vs 20.4) and was reverted.
+- After setting BIOS UMA Frame Buffer to 32 GiB (of 120 GB RAM; models on GTT keep working, a separate-dGPU B60 fleet is unaffected): 44 fps in-world, same settings, same session length — matches the PR author's 43 fps on the same silicon. Long-frame events dropped from constant to 10 total per session and stop once the world is loaded; the audio crackle went with them.
+- Recipe: BIOS UMA = 32G (64G if you game more than you run models; avoid 96G on a box that also serves LLMs — it starves GTT), then VICTORY_APU_VRAM=1 in run.conf, then launch. Verify with: cat /sys/class/drm/card*/device/mem_info_vram_total (expect 34359738368).
