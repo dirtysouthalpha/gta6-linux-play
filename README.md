@@ -1,39 +1,48 @@
-# GTA VI on Linux (victory-linux) — NUKE setup notes
+# GTA VI on Linux — NUKE setup notes
+
+> **2026-12-14 final status:** the game boots to title and runs its menus at 83-100 fps (measured, VIctory-xmem runtime, frame rate uncapped) with full gamepad input, but entering the story world stalls: 68 dstorage packs open and the levels.rpf read pointer freezes at a deterministic offset (76152827904) forever — on both the bordersky/victory-linux tree and the VIctory-xmem tree, and in both the Series X (2560x1440) and Series S (1920x1080) profiles. The identical symptom is open upstream ([VIctory-xmem #619](https://github.com/victory-linux/victory-xmem/issues/619), #658); a machine report with this rig's full forensics was filed 2026-12-14 (issue #1212 upstream). Not caused by: wineserver (view-tree build tested), gamescope, RADV vs ANV, shared-fence VKD3D flags, GPU contention, or missing audio (winepulse/xaudio2 load, connect, and hold pulse sockets; the #619 audio cause was ruled out).
 
 Instructions only. **No game files, no keys, no private network details in this repo.**
-You must own the game and rip your own copy. This documents how the machine is set up to run it via [victory-linux](https://github.com/darkrp/victory-linux) (GPL) under Wine/Proton.
-
-## Result so far
-- Boots to title, 30 fps, gamepad menus work.
-- World load: pack streaming (levels.rpf) runs at >1 GB/s, but the game has not yet reached in-game state in testing; treat the world-load step as **experimental**.
+You must own the game and rip your own copy. This documents how the machine is set up to run it via victory-linux (GPL) under Wine/Proton.
 
 ## Hardware / software
-- GPU: AMD Radeon 8060S (RADV, `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json`)
-- Runtime: X11/Xwayland (`DISPLAY=:0`, Xwayland auth file under `/run/user/1000`), NOT the wayland driver
-- Wine: GE-Proton11-18 with a custom `wineserver` (see below)
-- Emulation layer: `victory-linux` built from source (`cargo build --release`), exe path via `VICTORY_EXE`
+- CPU/GPU: Ryzen AI Max+ 395 (Strix Halo), Radeon 8060S iGPU (RADV STRIX_HALO), 64 GB RAM
+- Display: Xwayland (`DISPLAY=:0`, Xwayland auth file under `/run/user/1000`), NOT the wayland driver
+- Wine: GE-Proton11-18 (with the view-tree wineserver build below in the bordersky setup)
+- Emulation layer: victory-linux / VIctory-xmem built from source
 
-## Building the wineserver (view-tree patch)
+## VIctory-xmem (the actively maintained AMD fork — try this first)
+1. `git clone` the repo into `~/Games`, `cp run.conf.example run.conf`, set `GAME=` (the folder with game_scarlett_master.exe) and `PROTON=/path/to/GE-Proton`.
+2. `bash setup.sh` as your normal user (never sudo). On Ubuntu 26.04 you first need: `glslang-tools lld llvm wine64-tools`, a version-matched `libdrm-dev`, the xcb/X11/wayland dev packages, and `wayland-protocols >= 1.49` staged locally (the archive only has 1.47: unpack the 1.49 tarball over `/usr/share/wayland-protocols` and bump the .pc version).
+3. Over ssh on Ubuntu 26.04, `unshare` cannot write `/proc/self/uid_map`: run with `STEAM_UID_MAP=0`, or patch the two `unshare "$uid_map" --propagation private` calls in `run.sh` down to the plain `play-wine.sh` call.
+4. `./run.sh play`. First cold run translates ~1421 shaders and then restarts itself once to prepare the pipelines; the second boot is the fast one.
+5. Frame rate shows in the log as `stats: frame fps=...` (log = the stdout of run.sh).
+
+## Virtual gamepad (drive menus without a physical pad)
+An evdev `UInput` pad (Xbox 045e:028e id) with a command fifo at `/tmp/pad2.fifo`: `echo "A 1" > /tmp/pad2.fifo; sleep 0.4; echo "A 0" > /tmp/pad2.fifo`. Buttons A B X Y LB RB START BACK GUIDE; axes LX/LY/RX/RY/DX/DY. The game picks it up if it exists before launch (run.sh sets SDL to watch /dev/input). evdev's `UInput` absinfo wants 5-tuples `(value,min,max,fuzz,flat)`.
+
+## Building the wineserver (view-tree patch, bordersky tree)
 Stock wineserver walks a linked list per view; the view-tree commit (upstream wine `3217449b`, "server: Store per-process memory views in an rbtree") makes lookups O(log n):
 
 ```bash
 git clone --branch GE-Proton11-18 <GE-Proton repo>   # submodules: wine-staging dxvk vkd3d-proton d7vk openvr dxvk-nvapi
 cd ge && git submodule update --init --depth 1 wine-staging dxvk vkd3d-proton d7vk openvr dxvk-nvapi
-cd wine && git remote add up https://gitlab.winehq.org/wine/wine.git
+cd wine && git remote add up <upstream wine git>
 git fetch --depth 300 up master
 bash ../patches/protonprep-valve-staging.sh          # from the ge root, exit 0, no FAILED
 git show 3217449b | patch -p1                        # replaces two generate_dll_event calls with generate_debug_event if the tree predates them
 autoreconf -fi && tools/make_requests && tools/make_specfiles
 mkdir build && cd build
-../configure --enable-win64 --without-x --without-freetype ... (all --without-*)
+../configure --host=x86_64 --without-x --without-freetype ... (all --without-*)
 make -j$(nproc) server/wineserver
 ```
 
-Then copy the GE-Proton dir, drop the built `server/wineserver` into `files/bin/wineserver`, and point `VICTORY_PROTON`/`VICTORY_WINESERVER` at that copy. If you see `wineboot c000000d` or an fsync assertion: `pkill -f wineserver; rm -rf /tmp/.wine-$UID` and relaunch (stale socket/shm state).
+Then copy the GE-Proton dir, drop the built `server/wineserver` into `files/bin/wineserver`, and point `VICTORY_PROTON`/`VICTORY_WINESERVER` at that copy. If you see `wineboot c000000d` or an fsync assertion: kill the running wineserver and clear `/tmp/.wine-<uid>` before relaunching (stale socket/shm state).
 
 ## Launcher
-`~/bin/gta-play` pauses GPU-holding services (a local LLM lane on the same GPU), runs the game, and restores them on exit via an EXIT trap. It never touches DNS, the LLM API proxy, or the network tunnel services this box also runs.
+`~/bin/gta-play` on NUKE: pauses the only service that holds the game's GPU (a local LLM lane on the same card), starts the virtual pad daemon, runs `~/Games/victory-xmem/run.sh play`, and restores the service on exit via an EXIT trap. It never touches DNS, the LLM API proxy, or the network tunnel services this box also runs.
 
 ## Game log / debugging
-- Log: `~/.local/share/victory-linux/logs/<ts>.log` — `grep "fps," | tail -1` shows `N draws` per frame; menu states have stable draw counts (title 21, loading 6, menus 22–39).
-- World-load progress: `grep -c "dstorage: file opened"` (~68 packs at world load), and `/proc/<pid>/fdinfo` positions on `pack/*.rpf` for streaming rate.
+- Bordersky tree log: `~/.local/share/victory-linux/logs/<ts>.log`; xmem logs to run.sh's stdout.
+- `grep "fps" <log> | tail -1` for the frame rate; menu states have stable dstorage pack counts (68 at world-load entry).
+- World-load progress: `grep -c "dstorage: file opened"` and `/proc/<pid>/fdinfo` positions on `levels.rpf`. A frozen offset there for minutes = the stall.
